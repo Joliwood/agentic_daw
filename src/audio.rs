@@ -2,7 +2,7 @@ use crate::project::{Instrument, Project};
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use std::f64::consts::TAU;
 
-const SAMPLE_RATE: u32 = 44_100;
+pub const SAMPLE_RATE: u32 = 44_100;
 
 pub struct Wave {
     bytes: Vec<u8>,
@@ -51,7 +51,7 @@ impl Wave {
 
 pub fn decode(encoded: &str) -> Result<Wave, String> {
     let bad = || {
-        "WAV invalide ou incompatible. Utilisez un WAV mono/stéréo PCM 16, 24 ou 32 bits, ou float 32 bits.".to_owned()
+        "Invalid or unsupported WAV. Use mono or stereo WAV with 16-, 24-, or 32-bit PCM, or 32-bit float.".to_owned()
     };
     if encoded.len() > 40 * 1024 * 1024 {
         return Err(bad());
@@ -119,6 +119,10 @@ pub fn decode(encoded: &str) -> Result<Wave, String> {
 }
 
 pub fn render(project: &Project) -> Result<Vec<u8>, String> {
+    mix(project).map(|samples| encode(&samples))
+}
+
+pub fn mix(project: &Project) -> Result<Vec<[f32; 2]>, String> {
     let frames_per_beat = 60.0 * f64::from(SAMPLE_RATE) / project.bpm;
     let frames = (project.beats() * frames_per_beat).ceil() as usize;
     let solo = project.tracks.iter().any(|t| t.solo && !t.mute);
@@ -143,7 +147,7 @@ pub fn render(project: &Project) -> Result<Vec<u8>, String> {
                     .min(frames - offset);
                 work += count;
                 if work > 160_000_000 {
-                    return Err("Le mix dépasse la capacité de rendu.".into());
+                    return Err("The mix exceeds the rendering limit.".into());
                 }
                 let ratio = f64::from(wave.rate) / f64::from(SAMPLE_RATE);
                 for (i, frame) in mix[offset..offset + count].iter_mut().enumerate() {
@@ -159,7 +163,7 @@ pub fn render(project: &Project) -> Result<Vec<u8>, String> {
                         ((note.length * frames_per_beat).round() as usize).min(frames - start);
                     work += count;
                     if work > 160_000_000 {
-                        return Err("Le mix dépasse la capacité de rendu.".into());
+                        return Err("The mix exceeds the rendering limit.".into());
                     }
                     let frequency = 440.0 * 2.0_f64.powf((f64::from(note.pitch) - 69.0) / 12.0);
                     let step = frequency / f64::from(SAMPLE_RATE);
@@ -189,7 +193,7 @@ pub fn render(project: &Project) -> Result<Vec<u8>, String> {
             }
         }
     }
-    Ok(encode(&mix))
+    Ok(mix)
 }
 
 fn envelope(index: usize, total: usize, attack: usize, release: usize) -> f32 {

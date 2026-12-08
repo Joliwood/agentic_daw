@@ -1,10 +1,16 @@
 # Agentic DAW
 
-Station audio open source en Rust avec une interface locale et un serveur MCP intégrés. L’interface et le client MCP travaillent sur le même arrangement et partagent l’historique d’édition.
+Station audio native open source en Rust pour Windows et macOS, avec serveur MCP intégré. La fenêtre du DAW et le client MCP travaillent sur le même arrangement et partagent l’historique d’édition.
+
+## Vision du projet
+
+La composition orchestrale est la première priorité d’Agentic DAW. L’objectif est de proposer un instrument virtuel VST par instrument de l’orchestre, avec des sons de qualité adaptés à la réalisation de maquettes orchestrales (mockups). Tous ces instruments seront entièrement gratuits.
+
+Le but est de pouvoir ouvrir un projet et commencer à composer, à la main ou via MCP, sans devoir chercher, installer et configurer séparément les VST et autres plug-ins nécessaires à chaque instrument.
 
 ## Démarrer
 
-Le MVP cible Windows x64 et macOS sur Apple Silicon ou Intel. Le moteur tourne en local. L’interface s’ouvre dans le navigateur et le serveur MCP utilise la même adresse sur les deux plateformes.
+Le MVP cible Windows x64 et macOS sur Apple Silicon ou Intel. La fenêtre d’arrangement, le mixeur et l’éditeur de notes tournent dans l’application. Le son est envoyé au périphérique de sortie par défaut du système.
 
 | Système | Prérequis pour compiler |
 | --- | --- |
@@ -17,23 +23,23 @@ Lancez cette commande depuis le dossier du projet.
 cargo run --locked --release
 ```
 
-Ouvrez [Agentic DAW](http://127.0.0.1:4765) et cliquez sur **Démo**, puis sur **Lecture**. Le serveur écoute sur la boucle locale et conserve le projet en mémoire. **Enregistrer** télécharge un fichier portable `.adaw.json` avec les WAV incorporés. **Ouvrir** permet de le reprendre.
+Dans la fenêtre **Agentic DAW**, cliquez sur **Demo**, puis sur **Play**. **Save** crée un fichier portable `.adaw.json` avec les WAV incorporés. **Open…** permet de le reprendre.
 
 - Ajoutez une piste instrument, puis double-cliquez sur sa ligne pour créer un clip. Déplacez le clip par glisser-déposer et modifiez sa durée dans l’inspecteur.
 - Dans l’éditeur de notes, cliquez sur la grille pour ajouter une note. Sélectionnez une note pour régler sa durée ou sa vélocité. Le clic droit la supprime.
-- Utilisez **Importer WAV** ou double-cliquez sur une piste audio pour placer un fichier. Le mixeur propose volume, panoramique, mute et solo.
-- Utilisez la règle pour déplacer la tête de lecture, **Boucle** pour répéter l’arrangement et **Exporter WAV** pour obtenir le mix stéréo 44,1 kHz, 16 bits. Espace bascule la lecture depuis la grille. Pour annuler, utilisez Ctrl+Z sous Windows ou ⌘Z sous macOS. Ajoutez Maj pour rétablir.
+- Utilisez **Import WAV…** ou double-cliquez sur une piste audio pour placer un fichier. Le mixeur propose volume, panoramique, mute et solo.
+- Utilisez la règle pour déplacer la tête de lecture, **Loop** pour répéter l’arrangement et **Export WAV…** pour obtenir le mix stéréo 44,1 kHz, 16 bits. Espace bascule la lecture depuis la grille. Pour annuler, utilisez Ctrl+Z sous Windows ou ⌘Z sous macOS. Ajoutez Maj pour rétablir.
 
-Le workflow GitHub Actions **Build and test** lance les tests et compile un exécutable natif pour chaque architecture. Après une exécution réussie, téléchargez l’artefact de votre plateforme. Sous Windows, extrayez le ZIP et lancez `.\agentic-daw.exe` dans PowerShell. Sous macOS, extrayez le ZIP puis lancez les commandes suivantes dans Terminal.
+Le workflow GitHub Actions **Build and test** lance les tests et compile un exécutable natif pour chaque architecture. Après une exécution réussie, téléchargez l’artefact de votre plateforme. Sous Windows, extrayez le ZIP et ouvrez `agentic-daw.exe`. Sous macOS, extrayez le ZIP puis lancez les commandes suivantes dans Terminal.
 
 ```sh
 tar -xzf agentic-daw.tar.gz
-./agentic-daw
+open "Agentic DAW.app"
 ```
 
 ## Connecter un agent MCP
 
-Le serveur MCP Streamable HTTP est disponible sur `http://127.0.0.1:4765/mcp`. Pour Codex, dans une autre console :
+Le serveur MCP Streamable HTTP est disponible par défaut sur `http://127.0.0.1:4765/mcp`. Si le port est occupé, utilisez l’adresse affichée en bas de la fenêtre. Pour Codex, dans une autre console :
 
 ```sh
 codex mcp add agentic-daw --url http://127.0.0.1:4765/mcp
@@ -44,7 +50,7 @@ Gardez le moteur ouvert lorsque vous connectez le client. Le serveur négocie le
 
 > Lis le projet avec get_project. Crée une piste triangle et ajoute un clip de quatre temps avec un arpège en la mineur. Puis lance la lecture.
 
-`get_project` retourne la révision, les identifiants, les notes et les réglages. Les positions MCP commencent à zéro et sont exprimées en temps. Les hauteurs des notes suivent la numérotation MIDI, où 60 vaut Do4. `set_notes` accepte `expected_revision` pour détecter les modifications concurrentes. `transport` modifie la position et l’état de lecture demandés. Cliquez une première fois sur **Lecture** dans le navigateur pour autoriser le son. `save_project` et `export_wav` retournent l’URL locale de téléchargement de la révision sélectionnée.
+`get_project` retourne la révision, les identifiants, les notes et les réglages. Les positions MCP commencent à zéro et sont exprimées en temps. Les hauteurs des notes suivent la numérotation MIDI, où 60 vaut Do4. `set_notes` accepte `expected_revision` pour détecter les modifications concurrentes. `transport` pilote la lecture de l’application native. `save_project` et `export_wav` retournent l’URL locale de téléchargement de la révision sélectionnée.
 
 ## Périmètre du MVP
 

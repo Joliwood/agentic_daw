@@ -57,7 +57,7 @@ pub struct Note {
 impl Project {
     fn empty() -> Self {
         Self {
-            title: "Sans titre".into(),
+            title: "Untitled".into(),
             bpm: 112.0,
             tracks: Vec::new(),
         }
@@ -77,10 +77,10 @@ impl Project {
         let mut total_media = 0;
         valid_name(&self.title)?;
         if !(40.0..=240.0).contains(&self.bpm) || self.tracks.len() > 32 {
-            return Err("Tempo 40–240 BPM, maximum 32 pistes.".into());
+            return Err("Tempo must be 40–240 BPM, with a maximum of 32 tracks.".into());
         }
         if self.beats() * 60.0 / self.bpm > 180.0 {
-            return Err("La durée du projet est limitée à trois minutes.".into());
+            return Err("Projects are limited to three minutes.".into());
         }
         for track in &self.tracks {
             valid_name(&track.name)?;
@@ -90,9 +90,7 @@ impl Project {
                 || !(0.0..=1.5).contains(&track.gain)
                 || !(-1.0..=1.0).contains(&track.pan)
             {
-                return Err(
-                    "Piste invalide, identifiant dupliqué ou limite de 128 clips atteinte.".into(),
-                );
+                return Err("Invalid track, duplicate ID, or more than 128 clips.".into());
             }
             for clip in &track.clips {
                 valid_name(&clip.name)?;
@@ -102,20 +100,18 @@ impl Project {
                     || !(0.01..=720.0).contains(&clip.length)
                     || clip.notes.len() > 512
                 {
-                    return Err("Clip invalide ou limite de 512 notes atteinte.".into());
+                    return Err("Invalid clip or more than 512 notes.".into());
                 }
                 if let Some(wav) = &clip.wav {
                     total_media += wav.len();
                     if total_media > 40 * 1024 * 1024 {
-                        return Err(
-                            "La taille totale des médias est limitée à 40 Mio encodés.".into()
-                        );
+                        return Err("Encoded media is limited to 40 MiB in total.".into());
                     }
                 }
                 if (track.instrument == Instrument::Audio) != clip.wav.is_some()
                     || (clip.wav.is_some() && !clip.notes.is_empty())
                 {
-                    return Err("Le type du clip doit correspondre à la piste.".into());
+                    return Err("The clip type must match the track type.".into());
                 }
                 for n in &clip.notes {
                     if n.pitch > 127
@@ -124,7 +120,7 @@ impl Project {
                         || n.start + n.length > clip.length + 1e-8
                         || !(0.0..=1.0).contains(&n.velocity)
                     {
-                        return Err("Note invalide ou hors du clip.".into());
+                        return Err("Invalid note or note outside the clip.".into());
                     }
                 }
             }
@@ -139,14 +135,14 @@ impl Project {
             .max()
             .unwrap_or(0)
             .checked_add(1)
-            .ok_or("Identifiants épuisés.".into())
+            .ok_or("No more IDs are available.".into())
     }
 
     fn track(&mut self, id: u32) -> Result<&mut Track, String> {
         self.tracks
             .iter_mut()
             .find(|t| t.id == id)
-            .ok_or("Piste introuvable.".into())
+            .ok_or("Track not found.".into())
     }
 
     fn clip_location(&self, id: u32) -> Result<(usize, usize), String> {
@@ -154,7 +150,7 @@ impl Project {
             .iter()
             .enumerate()
             .find_map(|(i, t)| t.clips.iter().position(|c| c.id == id).map(|j| (i, j)))
-            .ok_or("Clip introuvable.".into())
+            .ok_or("Clip not found.".into())
     }
 
     pub fn summary(&self) -> Value {
@@ -175,18 +171,18 @@ impl Project {
 
 fn valid_name(name: &str) -> Result<(), String> {
     if name.trim().is_empty() || name.chars().count() > 80 {
-        return Err("Le nom doit contenir entre 1 et 80 caractères.".into());
+        return Err("The name must contain 1 to 80 characters.".into());
     }
     Ok(())
 }
 
 #[derive(Clone, Default, Serialize)]
 pub struct Transport {
-    playing: bool,
-    beat: f64,
-    looping: bool,
-    sequence: u64,
-    seek: u64,
+    pub playing: bool,
+    pub beat: f64,
+    pub looping: bool,
+    pub sequence: u64,
+    pub seek: u64,
 }
 
 pub struct Session {
@@ -195,7 +191,7 @@ pub struct Session {
     undo: Vec<Project>,
     redo: Vec<Project>,
     revision: u64,
-    transport: Transport,
+    pub transport: Transport,
 }
 
 impl Default for Session {
@@ -216,12 +212,12 @@ impl Default for Session {
 }
 
 fn required<T: serde::de::DeserializeOwned>(args: &Value, key: &str) -> Result<T, String> {
-    optional(args, key)?.ok_or_else(|| format!("Argument requis : {key}."))
+    optional(args, key)?.ok_or_else(|| format!("Missing required argument: {key}."))
 }
 
 fn optional<T: serde::de::DeserializeOwned>(args: &Value, key: &str) -> Result<Option<T>, String> {
     args.get(key)
-        .map(|v| serde_json::from_value(v.clone()).map_err(|e| format!("Argument {key} : {e}")))
+        .map(|v| serde_json::from_value(v.clone()).map_err(|e| format!("Argument {key}: {e}")))
         .transpose()
 }
 
@@ -237,6 +233,13 @@ fn update<T: serde::de::DeserializeOwned>(
 }
 
 impl Session {
+    pub fn can_undo(&self) -> bool {
+        !self.undo.is_empty()
+    }
+    pub fn can_redo(&self) -> bool {
+        !self.redo.is_empty()
+    }
+
     pub fn revision(&self) -> u64 {
         self.revision
     }
@@ -260,10 +263,10 @@ impl Session {
 
     pub fn execute(&mut self, action: &str, a: &Value) -> Result<Value, String> {
         if !a.is_object() {
-            return Err("Un objet JSON est attendu.".into());
+            return Err("Expected a JSON object.".into());
         }
         if optional::<u64>(a, "expected_revision")?.is_some_and(|r| r != self.revision) {
-            return Err("Le projet a changé. Réessayez après la synchronisation.".into());
+            return Err("The project changed. Try again after it synchronizes.".into());
         }
         match action {
             "get_project" => return Ok(self.snapshot()),
@@ -276,7 +279,7 @@ impl Session {
                     next.seek += 1;
                 }
                 if !(0.0..=720.0).contains(&next.beat) {
-                    return Err("Position invalide.".into());
+                    return Err("Invalid position.".into());
                 }
                 next.sequence += 1;
                 self.transport = next;
@@ -361,7 +364,7 @@ impl Session {
                         });
                         id
                     }
-                    None => return Err("Argument requis : track_id.".into()),
+                    None => return Err("Missing required argument: track_id.".into()),
                 };
                 let id = p.next_id()?;
                 let t = p.track(track_id)?;
@@ -397,7 +400,7 @@ impl Session {
                     }
                     "set_notes" => {
                         if p.tracks[i].instrument == Instrument::Audio {
-                            return Err("La piste audio ne contient pas de notes.".into());
+                            return Err("Audio tracks do not contain notes.".into());
                         }
                         p.tracks[i].clips[j].notes = required(a, "notes")?;
                     }
@@ -415,7 +418,7 @@ impl Session {
                     }
                 }
             }
-            _ => return Err(format!("Commande inconnue : {action}.")),
+            _ => return Err(format!("Unknown command: {action}.")),
         }
         self.commit(p)?;
         if matches!(action, "new_project" | "open_project" | "load_demo") {
@@ -443,14 +446,14 @@ impl Session {
 
 fn demo() -> Project {
     let mut p = Project {
-        title: "Ligne de nuit".into(),
+        title: "Night Line".into(),
         bpm: 112.0,
         tracks: Vec::new(),
     };
     let parts = [
-        ("Accords", Instrument::Triangle, 0.34, -0.2),
-        ("Basse", Instrument::Sine, 0.52, 0.0),
-        ("Arpège", Instrument::Triangle, 0.24, 0.25),
+        ("Chords", Instrument::Triangle, 0.34, -0.2),
+        ("Bass", Instrument::Sine, 0.52, 0.0),
+        ("Arpeggio", Instrument::Triangle, 0.24, 0.25),
     ];
     let chords = [
         [57, 60, 64, 67],

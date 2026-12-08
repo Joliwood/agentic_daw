@@ -34,11 +34,11 @@ jobs:
         run: |
           binary=./target/release/agentic-daw
           if [[ "$RUNNER_OS" == Windows ]]; then binary+=.exe; fi
-          "$binary" &
+          "$binary" --headless &
           server=$!
           trap 'kill "$server" 2>/dev/null || true' EXIT
           curl --fail --silent --show-error --retry 8 --retry-connrefused --retry-delay 1 \
-            --max-time 10 --output /dev/null http://127.0.0.1:4765/api/state
+            --max-time 10 --output /dev/null http://127.0.0.1:4765/health
           reply=$(curl --fail --silent --show-error --max-time 10 \
             --header 'Content-Type: application/json' \
             --header 'Accept: application/json, text/event-stream' \
@@ -46,10 +46,14 @@ jobs:
             http://127.0.0.1:4765/mcp)
           [[ "$reply" == *'"protocolVersion":"2025-11-25"'* ]]
 
-      # A tar archive preserves the executable permission on macOS.
-      - name: Package macOS executable
+      - name: Package macOS application
         if: runner.os == 'macOS'
-        run: tar -czf agentic-daw.tar.gz -C target/release agentic-daw
+        run: |
+          bundle='target/release/Agentic DAW.app'
+          mkdir -p "$bundle/Contents/MacOS"
+          cp target/release/agentic-daw "$bundle/Contents/MacOS/agentic-daw"
+          cp packaging/macos/Info.plist "$bundle/Contents/Info.plist"
+          tar -czf agentic-daw.tar.gz -C target/release 'Agentic DAW.app'
       - name: Upload macOS executable
         if: runner.os == 'macOS'
         uses: actions/upload-artifact@v7

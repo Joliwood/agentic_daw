@@ -23,7 +23,7 @@ pub fn rpc(
             };
             json!({"protocolVersion":version,"capabilities":{"tools":{}},
                 "serverInfo":{"name":"agentic-daw","version":env!("CARGO_PKG_VERSION")},
-                "instructions":"Inspect the shared project first. Positions and durations are in beats, zero-based. The browser handles audible transport after its first manual Play."})
+                "instructions":"Inspect the shared project first. Positions and durations are in beats, zero-based. Transport controls audio playback in the desktop app."})
         }
         "ping" => json!({}),
         "tools/list" => json!({"tools": tools()}),
