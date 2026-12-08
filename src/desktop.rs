@@ -15,12 +15,19 @@ const ROW: f32 = 53.0;
 const HEADER: f32 = 165.0;
 const BEAT_GRID: f64 = 0.25;
 const ACCENT: Color32 = Color32::from_rgb(160, 230, 182);
-const COLORS: [Color32; 5] = [
+const COLORS: [Color32; 12] = [
     Color32::from_rgb(130, 195, 220),
     Color32::from_rgb(183, 162, 242),
     Color32::from_rgb(238, 174, 123),
     Color32::from_rgb(126, 202, 172),
     Color32::from_rgb(231, 154, 179),
+    Color32::from_rgb(222, 209, 137),
+    Color32::from_rgb(119, 204, 207),
+    Color32::from_rgb(244, 148, 146),
+    Color32::from_rgb(164, 194, 129),
+    Color32::from_rgb(151, 174, 231),
+    Color32::from_rgb(209, 157, 213),
+    Color32::from_rgb(206, 178, 149),
 ];
 
 pub fn run(state: web::Data<State>, connection: String) -> eframe::Result<()> {
@@ -414,11 +421,7 @@ impl Desktop {
                     let header =
                         Rect::from_min_size(pos2(area.left(), y), vec2(HEADER - 1.0, ROW - 1.0));
                     let selected = self.selection.is_some_and(|(id, _)| id == track.id);
-                    let fill = if selected {
-                        Color32::from_rgb(48, 57, 72)
-                    } else {
-                        Color32::from_rgb(31, 37, 49)
-                    };
+                    let fill = track_background(accent, selected);
                     painter.rect_filled(header, 0, fill);
                     painter.rect_filled(
                         Rect::from_min_size(header.min, vec2(3.0, ROW - 1.0)),
@@ -451,6 +454,16 @@ impl Desktop {
                         self.select(track, None);
                     }
                     let lane = Rect::from_min_max(pos2(left, y), pos2(area.right(), y + ROW));
+                    painter.rect_filled(
+                        lane,
+                        0,
+                        Color32::from_rgba_unmultiplied(
+                            accent.r(),
+                            accent.g(),
+                            accent.b(),
+                            if selected { 27 } else { 16 },
+                        ),
+                    );
                     painter.hline(
                         lane.x_range(),
                         lane.bottom(),
@@ -721,6 +734,135 @@ impl Desktop {
         });
     }
 
+    fn mixer_console(&mut self, ui: &mut egui::Ui, project: &Project) {
+        let meter_height = (ui.available_height() - 144.0).clamp(64.0, 360.0);
+        let bank_width = (ui.available_width() - 108.0).max(120.0);
+        ui.horizontal_top(|ui| {
+            ui.allocate_ui_with_layout(
+                vec2(bank_width, 0.0),
+                egui::Layout::top_down(egui::Align::Min),
+                |ui| {
+                    ui.set_width(bank_width);
+                    egui::ScrollArea::horizontal()
+                        .id_salt("mixer-channels")
+                        .auto_shrink([false, true])
+                        .show(ui, |ui| {
+                            ui.horizontal_top(|ui| {
+                                for track in &project.tracks {
+                                    ui.push_id(track.id, |ui| {
+                                        self.channel_strip(ui, track, meter_height)
+                                    });
+                                }
+                                if project.tracks.is_empty() {
+                                    ui.label("Add a track to start mixing.");
+                                }
+                            });
+                        });
+                },
+            );
+            egui::Frame::new()
+                .fill(Color32::from_rgb(28, 44, 44))
+                .inner_margin(8)
+                .corner_radius(6)
+                .show(ui, |ui| {
+                    ui.set_width(82.0);
+                    let peak = self.playback.meter(None);
+                    ui.vertical_centered(|ui| {
+                        ui.strong("Main");
+                        ui.small("Stereo output");
+                        ui.add_space(46.0);
+                        ui.separator();
+                        stereo_meter(ui, peak, meter_height);
+                        ui.monospace(db_label(peak[0].max(peak[1])));
+                    });
+                });
+        });
+    }
+
+    fn channel_strip(&mut self, ui: &mut egui::Ui, track: &Track, meter_height: f32) {
+        let selected = self.selection.is_some_and(|(id, _)| id == track.id);
+        let color = track_color(track);
+        egui::Frame::new()
+            .fill(track_background(color, selected))
+            .stroke(Stroke::new(
+                1.0_f32,
+                if selected {
+                    color
+                } else {
+                    Color32::from_gray(62)
+                },
+            ))
+            .inner_margin(7)
+            .corner_radius(6)
+            .show(ui, |ui| {
+                ui.set_width(93.0);
+                ui.vertical_centered(|ui| {
+                    let title =
+                        egui::Button::new(egui::RichText::new(&track.name).color(color).strong())
+                            .frame(false)
+                            .truncate();
+                    if ui
+                        .add_sized([92.0, 20.0], title)
+                        .on_hover_text(&track.name)
+                        .clicked()
+                    {
+                        self.select(track, None);
+                    }
+                    ui.small(instrument_name(track.instrument));
+                    let mut pan = track.pan;
+                    ui.spacing_mut().slider_width = 43.0;
+                    ui.horizontal(|ui| {
+                        ui.small("Pan");
+                        if ui
+                            .add(egui::Slider::new(&mut pan, -1.0..=1.0).show_value(false))
+                            .on_hover_text(format!("{:+.0}%", track.pan * 100.0))
+                            .changed()
+                        {
+                            self.execute("set_track", json!({"track_id":track.id,"pan":pan}));
+                        }
+                    });
+                    ui.horizontal(|ui| {
+                        if ui.selectable_label(track.mute, "Mute").clicked() {
+                            self.execute(
+                                "set_track",
+                                json!({"track_id":track.id,"mute":!track.mute}),
+                            );
+                        }
+                        if ui.selectable_label(track.solo, "Solo").clicked() {
+                            self.execute(
+                                "set_track",
+                                json!({"track_id":track.id,"solo":!track.solo}),
+                            );
+                        }
+                    });
+                    ui.separator();
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().slider_width = meter_height;
+                        let max_db = gain_db(1.5);
+                        let mut db = gain_db(track.gain).max(-60.0);
+                        if ui
+                            .add(
+                                egui::Slider::new(&mut db, -60.0..=max_db)
+                                    .vertical()
+                                    .show_value(false),
+                            )
+                            .on_hover_text("Channel gain")
+                            .changed()
+                        {
+                            let gain = if db <= -60.0 {
+                                0.0
+                            } else {
+                                10.0_f32.powf(db / 20.0).min(1.5)
+                            };
+                            self.execute("set_track", json!({"track_id":track.id,"gain":gain}));
+                        }
+                        stereo_meter(ui, self.playback.meter(Some(track.id)), meter_height);
+                    });
+                    ui.monospace(db_label(track.gain));
+                });
+            });
+    }
+
     fn editor(&mut self, ctx: &egui::Context, frame: &View) {
         egui::TopBottomPanel::bottom("editor")
             .resizable(true)
@@ -737,26 +879,7 @@ impl Desktop {
                 });
                 ui.separator();
                 if self.mixer {
-                    egui::ScrollArea::both().show(ui, |ui| {
-                        ui.horizontal_top(|ui| {
-                            for track in &frame.project.tracks {
-                                ui.push_id(track.id, |ui| {
-                                    ui.group(|ui| {
-                                        ui.set_max_width(150.0);
-                                        ui.label(
-                                            egui::RichText::new(&track.name)
-                                                .strong()
-                                                .color(track_color(track)),
-                                        );
-                                        self.mix_controls(ui, track);
-                                    });
-                                });
-                            }
-                        });
-                        if frame.project.tracks.is_empty() {
-                            ui.label("Add a track to start mixing.");
-                        }
-                    });
+                    self.mixer_console(ui, &frame.project);
                 } else if let Some((track, Some(clip))) = self.selected(&frame.project) {
                     if track.instrument != Instrument::Audio {
                         self.piano(ui, clip, frame.revision);
@@ -1017,12 +1140,68 @@ fn id_from(value: &Value, key: &str) -> Option<u32> {
     u32::try_from(value[key].as_u64()?).ok()
 }
 
+fn gain_db(gain: f32) -> f32 {
+    20.0 * gain.log10()
+}
+
+fn db_label(gain: f32) -> String {
+    if gain <= 0.001 {
+        "−∞ dB".into()
+    } else {
+        format!("{:+.1} dB", gain_db(gain))
+    }
+}
+
+fn stereo_meter(ui: &mut egui::Ui, peak: [f32; 2], height: f32) {
+    let (body, response) = ui.allocate_exact_size(vec2(53.0, height), Sense::hover());
+    response.on_hover_text(format!(
+        "L: {}  R: {}",
+        db_label(peak[0]),
+        db_label(peak[1])
+    ));
+    let painter = ui.painter_at(body);
+    let level_y = |db: f32| body.bottom() - ((db + 60.0) / 60.0).clamp(0.0, 1.0) * height;
+    for (index, value) in peak.into_iter().enumerate() {
+        let x = body.left() + index as f32 * 9.0;
+        let bar = Rect::from_min_size(pos2(x, body.top()), vec2(6.0, height));
+        painter.rect_filled(bar, 2, Color32::from_rgb(14, 18, 24));
+        let db = gain_db(value);
+        for (lower, upper, color) in [
+            (-60.0, -12.0, ACCENT),
+            (-12.0, -3.0, Color32::from_rgb(229, 188, 106)),
+            (-3.0, 0.0, Color32::from_rgb(245, 118, 101)),
+        ] {
+            if db > lower {
+                let area = Rect::from_min_max(
+                    pos2(x, level_y(db.min(upper))),
+                    pos2(bar.right(), level_y(lower)),
+                );
+                painter.rect_filled(area, 1, color);
+            }
+        }
+    }
+    for tick in [0, -12, -24, -48, -60] {
+        let y = level_y(tick as f32).clamp(body.top() + 5.0, body.bottom() - 5.0);
+        painter.text(
+            pos2(body.left() + 21.0, y),
+            Align2::LEFT_CENTER,
+            tick.to_string(),
+            FontId::monospace(9.0),
+            Color32::LIGHT_GRAY,
+        );
+    }
+}
+
 fn snap(beat: f64) -> f64 {
     ((beat / BEAT_GRID).round() * BEAT_GRID).clamp(0.0, 720.0)
 }
 
 fn track_color(track: &Track) -> Color32 {
     COLORS[track.id as usize % COLORS.len()]
+}
+
+fn track_background(accent: Color32, selected: bool) -> Color32 {
+    Color32::from_rgb(24, 28, 37).lerp_to_gamma(accent, if selected { 0.30 } else { 0.18 })
 }
 
 fn instrument_name(instrument: Instrument) -> &'static str {

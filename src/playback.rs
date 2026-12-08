@@ -7,7 +7,7 @@ use crate::{
     project::{Project, Transport},
 };
 
-type Mix = Result<Vec<f32>, String>;
+type Mix = Result<(Vec<f32>, audio::Meters), String>;
 
 pub struct Playback {
     worker: mpsc::Sender<(u64, Project)>,
@@ -28,6 +28,7 @@ struct Active {
     bpm: f64,
     beats: f64,
     looping: bool,
+    meters: audio::Meters,
 }
 
 impl Playback {
@@ -40,12 +41,14 @@ impl Playback {
                     request = newer;
                 }
                 let (revision, project) = request;
-                let mix = audio::mix(&project).map(|samples| {
-                    samples
+                let mut meters = audio::Meters::default();
+                let mix = audio::mix(&project, Some(&mut meters)).map(|samples| {
+                    let samples = samples
                         .into_iter()
                         .flatten()
                         .map(|sample| sample.clamp(-1.0, 1.0))
-                        .collect()
+                        .collect();
+                    (samples, meters)
                 });
                 if results.send((revision, mix)).is_err() {
                     break;
@@ -72,6 +75,12 @@ impl Playback {
             } else {
                 beat.min(active.beats)
             }
+        })
+    }
+
+    pub fn meter(&self, channel: Option<u32>) -> [f32; 2] {
+        self.active.as_ref().map_or([0.0; 2], |active| {
+            active.meters.peak(channel, self.beat() * 60.0 / active.bpm)
         })
     }
 
@@ -131,7 +140,8 @@ impl Playback {
         let beats = project.beats();
         let start = if next_beat >= beats { 0.0 } else { next_beat };
         let offset = Duration::from_secs_f64(start * 60.0 / project.bpm);
-        let source = SamplesBuffer::new(2, audio::SAMPLE_RATE, mix?);
+        let (samples, meters) = mix?;
+        let source = SamplesBuffer::new(2, audio::SAMPLE_RATE, samples);
         if t.looping {
             sink.append(source.repeat_infinite().skip_duration(offset));
         } else {
@@ -145,6 +155,7 @@ impl Playback {
             bpm: project.bpm,
             beats,
             looping: t.looping,
+            meters,
         });
         Ok(false)
     }

@@ -119,14 +119,49 @@ pub fn decode(encoded: &str) -> Result<Wave, String> {
 }
 
 pub fn render(project: &Project) -> Result<Vec<u8>, String> {
-    mix(project).map(|samples| encode(&samples))
+    mix(project, None).map(|samples| encode(&samples))
 }
 
-pub fn mix(project: &Project) -> Result<Vec<[f32; 2]>, String> {
+const METER_FRAMES: usize = 1024;
+type StereoPeak = [f32; 2];
+
+#[derive(Default)]
+pub struct Meters {
+    channels: std::collections::HashMap<u32, Vec<StereoPeak>>,
+    main: Vec<StereoPeak>,
+}
+
+impl Meters {
+    pub fn peak(&self, channel: Option<u32>, seconds: f64) -> StereoPeak {
+        let peaks = match channel {
+            Some(id) => self.channels.get(&id),
+            None => Some(&self.main),
+        };
+        let block = (seconds * f64::from(SAMPLE_RATE)) as usize / METER_FRAMES;
+        peaks
+            .and_then(|values| values.get(block))
+            .copied()
+            .unwrap_or_default()
+    }
+}
+
+fn meter_peaks(samples: &[[f32; 2]]) -> Vec<StereoPeak> {
+    samples
+        .chunks(METER_FRAMES)
+        .map(|block| {
+            block.iter().fold([0.0_f32; 2], |peak, frame| {
+                [peak[0].max(frame[0].abs()), peak[1].max(frame[1].abs())]
+            })
+        })
+        .collect()
+}
+
+pub fn mix(project: &Project, mut meters: Option<&mut Meters>) -> Result<Vec<[f32; 2]>, String> {
     let frames_per_beat = 60.0 * f64::from(SAMPLE_RATE) / project.bpm;
     let frames = (project.beats() * frames_per_beat).ceil() as usize;
     let solo = project.tracks.iter().any(|t| t.solo && !t.mute);
     let mut mix = vec![[0.0f32; 2]; frames];
+    let mut channel = meters.is_some().then(|| vec![[0.0_f32; 2]; frames]);
     let mut work = 0usize;
 
     for track in &project.tracks {
@@ -137,6 +172,12 @@ pub fn mix(project: &Project) -> Result<Vec<[f32; 2]>, String> {
             track.gain * (1.0 - track.pan.max(0.0)).sqrt(),
             track.gain * (1.0 + track.pan.min(0.0)).sqrt(),
         ];
+        let output = if let Some(channel) = &mut channel {
+            channel.fill([0.0; 2]);
+            channel
+        } else {
+            &mut mix
+        };
         for clip in &track.clips {
             let offset = (clip.start * frames_per_beat).round() as usize;
             if let Some(wav) = &clip.wav {
@@ -150,7 +191,7 @@ pub fn mix(project: &Project) -> Result<Vec<[f32; 2]>, String> {
                     return Err("The mix exceeds the rendering limit.".into());
                 }
                 let ratio = f64::from(wave.rate) / f64::from(SAMPLE_RATE);
-                for (i, frame) in mix[offset..offset + count].iter_mut().enumerate() {
+                for (i, frame) in output[offset..offset + count].iter_mut().enumerate() {
                     let fade = envelope(i, count, 64, 128);
                     for ch in 0..2 {
                         frame[ch] += wave.at(i as f64 * ratio, ch) * gains[ch] * fade;
@@ -168,7 +209,7 @@ pub fn mix(project: &Project) -> Result<Vec<[f32; 2]>, String> {
                     let frequency = 440.0 * 2.0_f64.powf((f64::from(note.pitch) - 69.0) / 12.0);
                     let step = frequency / f64::from(SAMPLE_RATE);
                     let volume = note.velocity * 0.23;
-                    for (i, frame) in mix[start..start + count].iter_mut().enumerate() {
+                    for (i, frame) in output[start..start + count].iter_mut().enumerate() {
                         let phase = (i as f64 * step).fract();
                         let value = match track.instrument {
                             Instrument::Sine => (phase * TAU).sin(),
@@ -192,6 +233,16 @@ pub fn mix(project: &Project) -> Result<Vec<[f32; 2]>, String> {
                 }
             }
         }
+        if let (Some(meters), Some(channel)) = (meters.as_deref_mut(), channel.as_ref()) {
+            meters.channels.insert(track.id, meter_peaks(channel));
+            for (output, input) in mix.iter_mut().zip(channel) {
+                output[0] += input[0];
+                output[1] += input[1];
+            }
+        }
+    }
+    if let Some(meters) = meters {
+        meters.main = meter_peaks(&mix);
     }
     Ok(mix)
 }
@@ -221,4 +272,32 @@ fn encode(mix: &[[f32; 2]]) -> Vec<u8> {
         bytes.extend(((sample.clamp(-1.0, 1.0) * 32767.0).round() as i16).to_le_bytes());
     }
     bytes
+}
+
+#[cfg(test)]
+mod meter_tests {
+    use super::*;
+    use crate::project::Session;
+    use serde_json::json;
+
+    #[test]
+    fn meters_follow_pan_mute_and_the_mixed_output() {
+        let mut session = Session::default();
+        session.execute("load_demo", &json!({})).unwrap();
+        for (index, track) in session.project.tracks.iter_mut().enumerate() {
+            track.pan = -1.0;
+            track.mute = index != 0;
+        }
+        let track_id = session.project.tracks[0].id;
+        let muted_id = session.project.tracks[1].id;
+        let mut meters = Meters::default();
+        let samples = mix(&session.project, Some(&mut meters)).unwrap();
+
+        let left = meters.peak(Some(track_id), 0.1);
+        assert!(left[0] > 0.0);
+        assert_eq!(left[1], 0.0);
+        assert_eq!(meters.peak(Some(muted_id), 0.1), [0.0; 2]);
+        assert_eq!(meters.peak(None, 0.1), left);
+        assert_eq!(samples, mix(&session.project, None).unwrap());
+    }
 }
