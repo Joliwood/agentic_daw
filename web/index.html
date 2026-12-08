@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Agentic DAW</title>
+  <link rel="stylesheet" href="/style.css">
+  <script defer src="/app.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand"><span class="mark" aria-hidden="true">▮▂▅▇</span> Agentic <strong>DAW</strong></div>
+    <div class="project-controls" role="group" aria-label="Projet">
+      <input id="title" aria-label="Nom du projet" maxlength="80" value="Sans titre">
+      <button id="new">Nouveau</button><button id="open">Ouvrir</button>
+      <a class="button" href="/api/project" download>Enregistrer</a>
+      <button id="demo">Démo</button>
+    </div>
+    <button id="export" class="primary">Exporter WAV</button>
+  </header>
+
+  <div class="transport" role="group" aria-label="Transport">
+    <button id="rewind" aria-label="Retour au début" title="Retour au début">⏮</button>
+    <button id="play" class="play" aria-label="Lecture ou pause" title="Lecture / pause (Espace)">▶</button>
+    <button id="stop" aria-label="Arrêter" title="Arrêter">■</button>
+    <button id="loop" aria-pressed="false">Boucle</button>
+    <output id="position" aria-label="Position musicale">001.1.00</output>
+    <label class="tempo"><input id="bpm" type="number" min="40" max="240" step="0.1" value="112"> BPM</label>
+    <span class="divider"></span>
+    <button id="undo" aria-label="Annuler" aria-keyshortcuts="Control+Z Meta+Z" title="Annuler (Ctrl+Z / ⌘Z)">↶</button>
+    <button id="redo" aria-label="Rétablir" aria-keyshortcuts="Control+Shift+Z Meta+Shift+Z" title="Rétablir (Ctrl+Maj+Z / ⌘Maj+Z)">↷</button>
+    <span class="spacer"></span><span id="connection"><i></i> MCP local</span>
+  </div>
+
+  <main>
+    <section class="arrangement" aria-label="Arrangement">
+      <div class="section-bar">
+        <h1>Arrangement</h1>
+        <div class="toolbar">
+          <button id="add-track">+ Piste instrument</button>
+          <button id="add-audio">+ Piste audio</button>
+          <button id="import">Importer WAV</button>
+          <label>Zoom <input id="zoom" type="range" min="20" max="104" value="48" aria-label="Zoom horizontal"></label>
+        </div>
+      </div>
+      <div id="timeline" class="timeline" tabindex="0" aria-label="Grille des pistes"></div>
+    </section>
+    <aside class="inspector" aria-label="Inspecteur">
+      <div class="section-bar"><h2>Inspecteur</h2></div>
+      <div id="inspector-content"></div>
+    </aside>
+    <section class="lower" aria-label="Édition">
+      <div class="section-bar">
+        <div class="tabs" role="group" aria-label="Vue d’édition">
+          <button id="notes-tab" aria-pressed="true">Éditeur de notes</button>
+          <button id="mixer-tab" aria-pressed="false">Mixeur</button>
+        </div>
+        <div id="editor-tools" class="toolbar"></div>
+      </div>
+      <div id="editor"></div>
+    </section>
+  </main>
+
+  <footer><span id="status" role="status">Connexion au moteur…</span><span>4/4 · 44,1 kHz</span></footer>
+  <input id="project-file" type="file" accept=".json,application/json" hidden>
+  <input id="audio-file" type="file" accept=".wav,audio/wav" hidden>
+</body>
+</html>

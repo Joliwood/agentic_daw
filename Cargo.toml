@@ -1,0 +1,10 @@
+[package]
+name = "agentic-daw"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+actix-web = { version = "4.12.1", default-features = false }
+base64 = "0.22.1"
+serde = { version = "1.0", features = ["derive", "rc"] }
+serde_json = "1.0"
